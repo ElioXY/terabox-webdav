@@ -202,8 +202,16 @@ Si olvidaste la contraseña, o no puedes entrar porque el panel no pasa bien `AU
 node scripts/reset-password.js --data-dir /home/container/terabox-data admin 'NuevaContraseña1'
 ```
 
+Para que genere una contraseña aleatoria en vez de elegirla tú:
+
+```bash
+node scripts/reset-password.js --data-dir /home/container/terabox-data --generate
+```
+
+`--generate` (o `-g`) crea una contraseña de 16 caracteres sin caracteres ambiguos (sin `0`/`O` ni `1`/`l`/`I`), la guarda cifrada y la muestra una sola vez al terminar, lista para copiar.
+
 - `--data-dir` es la carpeta de datos del servidor: la que muestra la línea `Datos:` de los logs al arrancar. Si lo omites, usa `DATA_DIR` del entorno, el `.env` del proyecto o `./data`.
-- Si omites el usuario, conserva el actual (o usa `admin` si la configuración aún no existe). Si omites la contraseña, el script la pide dos veces por teclado.
+- Si omites el usuario, conserva el actual (o usa `admin` si la configuración aún no existe). Si omites la contraseña (y no usas `--generate`), el script la pide dos veces por teclado.
 - La contraseña debe tener entre 8 y 200 caracteres; el usuario, entre 3 y 32 (letras, números, `.`, `_` o `-`).
 - También funciona con `npm run reset-password -- --data-dir RUTA admin 'NuevaContraseña1'`.
 - **Reinicia el servicio después** para que el cambio surta efecto: las sesiones abiertas se cierran y la contraseña antigua deja de valer tanto en el panel como en WebDAV.
@@ -266,7 +274,7 @@ scripts/reset-password.js restablece usuario y contraseña del panel desde la te
 | `COPY`/`MOVE` devuelve `409` | TeraBox está ocupado con otra tarea asíncrona. | Espera unos segundos y reintenta. |
 | Caddy no obtiene el certificado | `vps.elioxy.us.ci` no resuelve a la IP del VPS o los puertos 80/443 están cerrados. | Crea el registro DNS A/AAAA, abre 80/443 y ejecuta `systemctl reload caddy`; revisa `journalctl -u caddy -f`. |
 | `401` en el cliente WebDAV | Contraseña incorrecta o cliente sin Basic auth. | Usa el usuario y la contraseña del panel; tras cambiarla, actualízala en el cliente. |
-| No puedo entrar con la contraseña del panel | `config.json` se creó con otra contraseña (`AUTH_PASS` solo se usa al principio) o el panel no pasa la variable. | Ejecuta `node scripts/reset-password.js --data-dir RUTA admin 'NuevaContraseña1'` y reinicia el servicio (ver [Restablecer la contraseña](#restablecer-la-contraseña-del-panel-desde-la-terminal)). |
+| No puedo entrar con la contraseña del panel | `config.json` se creó con otra contraseña (`AUTH_PASS` solo se usa al principio) o el panel no pasa la variable. | Ejecuta `node scripts/reset-password.js --data-dir RUTA --generate` (o con `admin 'NuevaContraseña1'`) y reinicia el servicio (ver [Restablecer la contraseña](#restablecer-la-contraseña-del-panel-desde-la-terminal)). |
 | `423` al escribir | Otro cliente tiene un bloqueo activo. | Espera a que expire o usa el mismo cliente que bloqueó. |
 
 ## Créditos y licencia
