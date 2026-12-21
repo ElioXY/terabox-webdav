@@ -1,0 +1,16 @@
+{
+  "name": "terabox-webdav",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Servidor WebDAV para TeraBox con panel de control. Cero dependencias npm; usa el CLI de rclone (backend terabox).",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}
