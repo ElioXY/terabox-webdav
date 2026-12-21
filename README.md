@@ -1,6 +1,6 @@
 # terabox-webdav
 
-Tu cuenta de TeraBox como una unidad de red WebDAV, con panel de control, lista para tu VPS (`vps.elioxy.us`).
+Tu cuenta de TeraBox como una unidad de red WebDAV, con panel de control, lista para tu VPS (`vps.elioxy.us.ci`).
 
 Es un servidor Node.js **sin dependencias npm** que habla WebDAV (RFC 4918) y por debajo usa el CLI de **rclone** con el backend `terabox`. El servidor no guarda archivos: solo los hace pasar entre tu cliente y TeraBox.
 
@@ -32,16 +32,18 @@ Cliente WebDAV ──HTTPS + Basic auth──▶ terabox-webdav (tu VPS) ──r
   - Alternativa: [mill-master/rclone-terabox](https://github.com/mill-master/rclone-terabox), que además trae un ayudante de inicio de sesión por código QR (`terabox-login`) para obtener el remoto sin copiar la cookie a mano.
 - Una cuenta de TeraBox y el valor de la cookie **`ndus`** de una sesión iniciada en el navegador.
 
-## Instalación en `vps.elioxy.us` (recomendada)
+## Instalación en un VPS (systemd + Caddy)
+
+> Para un VPS Debian/Ubuntu limpio, con root y systemd. Si ya tienes otro servicio Node ocupando `vps.elioxy.us.ci` (por ejemplo, en un contenedor), no ejecutes `deploy/install.sh` sobre ese dominio: usa [Despliegue en un contenedor](#despliegue-en-un-contenedor-con-otro-servicio-node-ya-funcionando) o pásale otro dominio con `TB_DOMAIN`.
 
 En un VPS Debian o Ubuntu con systemd y acceso root:
 
-1. **DNS primero.** Crea un registro `A` (y `AAAA` si hay IPv6) para `vps.elioxy.us` apuntando a la IP del VPS. Caddy necesita que el dominio resuelva para emitir el certificado HTTPS.
+1. **DNS primero.** Crea un registro `A` (y `AAAA` si hay IPv6) para el dominio elegido (por defecto `vps.elioxy.us.ci`) apuntando a la IP del VPS. Caddy necesita que el dominio resuelva para emitir el certificado HTTPS.
 2. **Sube el proyecto** al VPS (clona el repositorio o cópialo por `scp`/`rsync`).
 3. **Ejecuta el instalador** desde la carpeta del proyecto:
 
    ```bash
-   sudo TB_DOMAIN=vps.elioxy.us TB_USER=admin TB_PASS='TU_CONTRASEÑA' bash deploy/install.sh
+   sudo TB_DOMAIN=vps.elioxy.us.ci TB_USER=admin TB_PASS='TU_CONTRASEÑA' bash deploy/install.sh
    ```
 
    Si omites `TB_PASS`, el script genera una contraseña aleatoria y la muestra una sola vez. La contraseña solo se usa al crear la configuración por primera vez; después se cambia desde el panel.
@@ -53,15 +55,15 @@ El instalador (`deploy/install.sh`) hace todo esto de forma idempotente:
 | 1 | Instala `curl`, `ca-certificates`, `unzip`, `tar`, `xz-utils` y `gnupg`. |
 | 2 | Instala Node.js 22 si no hay Node ≥ 20. |
 | 3 | Descarga `rclone-linux-<arch>.zip` de `gulp79/rclone-extra` (tag `v1.76.1-extra`) en `/usr/local/bin/rclone-terabox` y comprueba que anuncia el backend `terabox`. |
-| 4 | Crea el usuario de sistema `terabox`, copia la app a `/opt/terabox-webdav`, crea `data/` (permisos 700) y `.env` (640) con `HOST=127.0.0.1`, `PORT=3000` y `PUBLIC_URL=https://vps.elioxy.us`. |
+| 4 | Crea el usuario de sistema `terabox`, copia la app a `/opt/terabox-webdav`, crea `data/` (permisos 700) y `.env` (640) con `HOST=127.0.0.1`, `PORT=3000` y `PUBLIC_URL=https://vps.elioxy.us.ci`. |
 | 5 | Instala y arranca `terabox-webdav.service` (systemd, con `ProtectSystem=strict` y solo `data/` escribible). |
-| 6 | Instala Caddy si falta, añade el bloque `vps.elioxy.us { reverse_proxy 127.0.0.1:3000 }` a `/etc/caddy/Caddyfile` (con copia de seguridad si ya existía) y lo recarga. Abre 80/443 en UFW si está activo. |
+| 6 | Instala Caddy si falta, añade el bloque `vps.elioxy.us.ci { reverse_proxy 127.0.0.1:3000 }` a `/etc/caddy/Caddyfile` (con copia de seguridad si ya existía) y lo recarga. Abre 80/443 en UFW si está activo. |
 
 Después de instalar:
 
-1. Entra en `https://vps.elioxy.us/` con el usuario y la contraseña.
+1. Entra en `https://vps.elioxy.us.ci/` con el usuario y la contraseña.
 2. Ve a **Conexión**, pega tu cookie `ndus` y pulsa **Guardar cambios**. El panel prueba la conexión automáticamente.
-3. Conecta tu cliente WebDAV a `https://vps.elioxy.us/dav/` con las mismas credenciales.
+3. Conecta tu cliente WebDAV a `https://vps.elioxy.us.ci/dav/` con las mismas credenciales.
 
 Operación diaria:
 
@@ -71,7 +73,54 @@ journalctl -u terabox-webdav -f        # registros en vivo
 sudo git pull && sudo bash deploy/install.sh   # actualizar (no toca .env ni data/)
 ```
 
-Archivos que gestiona el instalador: `/opt/terabox-webdav/` (app + `data/` + `.env`), `/etc/systemd/system/terabox-webdav.service`, `/etc/caddy/Caddyfile`, `/usr/local/bin/rclone-terabox`. `deploy/Caddyfile` y `deploy/terabox-webdav.service` están también como archivos sueltos por si prefieres la configuración manual.
+Archivos que gestiona el instalador: `/opt/terabox-webdav/` (app + `data/` + `.env`), `/etc/systemd/system/terabox-webdav.service`, `/etc/caddy/Caddyfile`, `/usr/local/bin/rclone-terabox`. `deploy/Caddyfile` y `deploy/terabox-webdav.service` están también como archivos sueltos por si prefieres la configuración manual. Si `/etc/caddy/Caddyfile` ya tiene un sitio para el dominio elegido, el instalador no lo toca y te avisa.
+
+## Despliegue en un contenedor (con otro servicio Node ya funcionando)
+
+`deploy/install.sh` supone un VPS limpio con systemd y Caddy, y publica el panel en la raíz del dominio. Si ya corre otro servicio Node en el servidor (por ejemplo, dentro de un contenedor) que ocupa `vps.elioxy.us.ci`, no uses el instalador: arranca terabox-webdav como un segundo proceso en otro puerto y publícalo con tu proxy actual en un subdominio.
+
+1. **rclone con terabox dentro del contenedor.** Si el contenedor se recrea, añade esta descarga a tu Dockerfile o guarda el binario en un volumen:
+
+   ```bash
+   arch=$(uname -m)
+   case "$arch" in x86_64) a=amd64 ;; aarch64|arm64) a=arm64 ;; armv7l) a=arm-v7 ;; esac
+   curl -L -o /tmp/rclone.zip "https://github.com/gulp79/rclone-extra/releases/download/v1.76.1-extra/rclone-linux-${a}.zip"
+   unzip -o /tmp/rclone.zip -d /tmp/rclone-tb
+   install -m 755 /tmp/rclone-tb/rclone /usr/local/bin/rclone-terabox
+   rclone-terabox version
+   ```
+
+2. **Copia la app** en una carpeta persistente (por ejemplo `/opt/terabox-webdav`) con `git clone` del repositorio o copiando el proyecto.
+
+3. **Crea `/opt/terabox-webdav/.env`** con un puerto libre (el 3000 suele ser del otro servicio Node). No pongas comentarios al final de una línea: el cargador de `.env` no los quita.
+
+   ```ini
+   HOST=0.0.0.0
+   PORT=3001
+   DATA_DIR=/opt/terabox-webdav/data
+   RCLONE_BIN=/usr/local/bin/rclone-terabox
+   PUBLIC_URL=https://terabox.elioxy.us.ci
+   AUTH_USER=admin
+   AUTH_PASS='TU_CONTRASEÑA'
+   ```
+
+   Usa `HOST=127.0.0.1` si el proxy corre dentro del mismo contenedor, o `HOST=0.0.0.0` si corre en otro contenedor o en el host (sin publicar el puerto 3001 hacia fuera). `PUBLIC_URL` debe ser la URL pública final del panel.
+
+4. **Arranca el proceso** con lo que ya uses para el otro servicio:
+   - **PM2:** `pm2 start server.js --name terabox-webdav && pm2 save`.
+   - **Docker Compose:** añade un segundo servicio con la misma imagen o `build`, `command: node server.js`, `env_file: .env`, un volumen para `data/` y el puerto 3001 solo en la red interna.
+   - **systemd dentro del contenedor:** adapta `deploy/terabox-webdav.service` (quita `User=terabox` si ese usuario no existe).
+   - Comprobación: `curl -I http://127.0.0.1:3001/` debe responder `200`.
+
+5. **Publícalo en un subdominio.** El panel usa `/`, `/api/*`, `/dav/*` y `/app.js` en la raíz, así que no puede compartir dominio con tu otro servicio Node. Crea `terabox.elioxy.us.ci` en Cloudflare apuntando al mismo destino que `vps.elioxy.us.ci` (registro A/CNAME proxied o ruta del túnel `cloudflared`) y en tu proxy:
+   - **Caddy:** `terabox.elioxy.us.ci { reverse_proxy 127.0.0.1:3001 }` (o `http://terabox-webdav:3001` si está en otra red de Docker).
+   - **Nginx:** `server_name terabox.elioxy.us.ci;`, `proxy_pass http://127.0.0.1:3001;`, `client_max_body_size 0;` y `proxy_request_buffering off;` para que las subidas grandes no se corten.
+   - **Cloudflare Tunnel (`config.yml`):** `hostname: terabox.elioxy.us.ci` → `service: http://localhost:3001`.
+
+6. **Cloudflare: tres cosas que afectan a WebDAV.**
+   - **Retos de bots:** `vps.elioxy.us.ci` está detrás de Cloudflare. Los clientes WebDAV no resuelven captchas; añade una regla WAF que omita los retos (Managed Challenge / Bot Fight) para `/dav/*`, o WebDAV recibirá el HTML del reto en vez de `207`/`200`.
+   - **Límite de subida:** los planes Free y Pro de Cloudflare limitan cada petición a 100 MB. Las subidas mayores (panel o WebDAV) fallarán con `413`. Para archivos grandes usa un subdominio solo DNS ("nube gris") que apunte directo al VPS, o un plan superior.
+   - **SSL/TLS:** usa el modo **Full (strict)** si tu origen tiene certificado propio.
 
 ## Ejecución local o manual
 
@@ -100,24 +149,24 @@ La cookie se guarda solo en el servidor (`data/rclone.conf`, permisos 600). Cadu
 
 ## Conectar clientes WebDAV
 
-URL: `https://vps.elioxy.us/dav/` · Usuario y contraseña: los mismos del panel.
+URL: `https://vps.elioxy.us.ci/dav/` · Usuario y contraseña: los mismos del panel.
 
 - **rclone (cliente WebDAV):**
 
   ```bash
-  rclone config create terabox-remote webdav url https://vps.elioxy.us/dav/ vendor other user admin pass 'TU_CONTRASEÑA'
+  rclone config create terabox-remote webdav url https://vps.elioxy.us.ci/dav/ vendor other user admin pass 'TU_CONTRASEÑA'
   rclone lsd terabox-remote:
   ```
 
-- **Windows:** Explorador de archivos → *Conectar a unidad de red* → escribe `https://vps.elioxy.us/dav/`. Usa las credenciales del panel.
-- **macOS:** Finder → `⌘K` → *Conectarse al servidor…* → `https://vps.elioxy.us/dav/`.
-- **Linux:** `davfs2` (`mount -t davfs https://vps.elioxy.us/dav/ /mnt/terabox`), GNOME Archivos (*Otros lugares → Conectarse al servidor*) o `rclone mount`.
+- **Windows:** Explorador de archivos → *Conectar a unidad de red* → escribe `https://vps.elioxy.us.ci/dav/`. Usa las credenciales del panel.
+- **macOS:** Finder → `⌘K` → *Conectarse al servidor…* → `https://vps.elioxy.us.ci/dav/`.
+- **Linux:** `davfs2` (`mount -t davfs https://vps.elioxy.us.ci/dav/ /mnt/terabox`), GNOME Archivos (*Otros lugares → Conectarse al servidor*) o `rclone mount`.
 - **curl:**
 
   ```bash
-  curl -u admin 'TU_CONTRASEÑA' -X PROPFIND -H 'Depth: 1' https://vps.elioxy.us/dav/
-  curl -u admin 'TU_CONTRASEÑA' -T archivo.zip https://vps.elioxy.us/dav/Docs/archivo.zip
-  curl -u admin 'TU_CONTRASEÑA' -H 'Range: bytes=0-1023' -o parte.bin https://vps.elioxy.us/dav/Docs/pelicula.mp4
+  curl -u admin 'TU_CONTRASEÑA' -X PROPFIND -H 'Depth: 1' https://vps.elioxy.us.ci/dav/
+  curl -u admin 'TU_CONTRASEÑA' -T archivo.zip https://vps.elioxy.us.ci/dav/Docs/archivo.zip
+  curl -u admin 'TU_CONTRASEÑA' -H 'Range: bytes=0-1023' -o parte.bin https://vps.elioxy.us.ci/dav/Docs/pelicula.mp4
   ```
 
 ## Variables de entorno
@@ -196,7 +245,7 @@ deploy/terabox-webdav.service, deploy/Caddyfile
 | «La sesión de TeraBox no es válida o expiró» | Cookie `ndus` caducada o dominio bloqueado. | Copia una cookie nueva en Conexión y prueba otro dominio (`nephobox.com`). |
 | `PUT` devuelve `422` | Archivo de 0 bytes. | TeraBox no admite archivos vacíos. |
 | `COPY`/`MOVE` devuelve `409` | TeraBox está ocupado con otra tarea asíncrona. | Espera unos segundos y reintenta. |
-| Caddy no obtiene el certificado | `vps.elioxy.us` no resuelve a la IP del VPS o los puertos 80/443 están cerrados. | Crea el registro DNS A/AAAA, abre 80/443 y ejecuta `systemctl reload caddy`; revisa `journalctl -u caddy -f`. |
+| Caddy no obtiene el certificado | `vps.elioxy.us.ci` no resuelve a la IP del VPS o los puertos 80/443 están cerrados. | Crea el registro DNS A/AAAA, abre 80/443 y ejecuta `systemctl reload caddy`; revisa `journalctl -u caddy -f`. |
 | `401` en el cliente WebDAV | Contraseña incorrecta o cliente sin Basic auth. | Usa el usuario y la contraseña del panel; tras cambiarla, actualízala en el cliente. |
 | `423` al escribir | Otro cliente tiene un bloqueo activo. | Espera a que expire o usa el mismo cliente que bloqueó. |
 

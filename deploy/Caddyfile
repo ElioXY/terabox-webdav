@@ -2,7 +2,7 @@
 # Caddy obtiene y renueva el certificado por ti; el dominio debe apuntar a la IP del VPS.
 # Para otro dominio, cámbialo aquí o usa TB_DOMAIN al ejecutar deploy/install.sh.
 
-vps.elioxy.us {
+vps.elioxy.us.ci {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:3000
 }

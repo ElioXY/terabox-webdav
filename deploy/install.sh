@@ -2,10 +2,10 @@
 # Instalador de terabox-webdav para un VPS Debian/Ubuntu con systemd y Caddy.
 #
 # Uso (desde la carpeta del proyecto, como root):
-#   sudo TB_DOMAIN=vps.elioxy.us TB_USER=admin TB_PASS='tu-contraseña' bash deploy/install.sh
+#   sudo TB_DOMAIN=vps.elioxy.us.ci TB_USER=admin TB_PASS='tu-contraseña' bash deploy/install.sh
 #
 # Variables opcionales:
-#   TB_DOMAIN  dominio público (por defecto: vps.elioxy.us)
+#   TB_DOMAIN  dominio público (por defecto: vps.elioxy.us.ci)
 #   TB_PORT    puerto local del servicio (por defecto: 3000)
 #   TB_USER    usuario inicial del panel (por defecto: admin)
 #   TB_PASS    contraseña inicial del panel (si falta, se genera una aleatoria)
@@ -17,7 +17,7 @@ set -euo pipefail
 
 APP_DIR="/opt/terabox-webdav"
 APP_USER="terabox"
-DOMAIN="${TB_DOMAIN:-vps.elioxy.us}"
+DOMAIN="${TB_DOMAIN:-vps.elioxy.us.ci}"
 PORT="${TB_PORT:-3000}"
 RCLONE_EXTRA_TAG="${RCLONE_EXTRA_TAG:-v1.76.1-extra}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -168,8 +168,15 @@ if ! command -v caddy >/dev/null 2>&1; then
 fi
 CADDYFILE="/etc/caddy/Caddyfile"
 touch "$CADDYFILE"
+CADDY_READY=1
+DOMAIN_RE="${DOMAIN//./\\.}"
 if grep -q "# terabox-webdav" "$CADDYFILE"; then
   echo "    $CADDYFILE ya contiene el bloque de terabox-webdav."
+elif grep -Eq "^[[:space:]]*${DOMAIN_RE}([[:space:]]|\\{|,)" "$CADDYFILE"; then
+  CADDY_READY=0
+  echo "AVISO: $CADDYFILE ya tiene un sitio para ${DOMAIN}. No se modifica para no romperlo." >&2
+  echo "       Si ese dominio es para otro servicio, publica terabox-webdav en un subdominio:" >&2
+  echo "       sudo TB_DOMAIN=terabox.tudominio.com bash deploy/install.sh" >&2
 else
   if [ -s "$CADDYFILE" ]; then
     cp "$CADDYFILE" "$CADDYFILE.bak.$(date +%s)"
@@ -183,16 +190,18 @@ else
     printf '}\n'
   } >> "$CADDYFILE"
 fi
-if caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null 2>&1; then
-  systemctl enable caddy >/dev/null 2>&1 || true
-  if systemctl is-active --quiet caddy; then
-    systemctl reload caddy
+if [ "$CADDY_READY" -eq 1 ]; then
+  if caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null 2>&1; then
+    systemctl enable caddy >/dev/null 2>&1 || true
+    if systemctl is-active --quiet caddy; then
+      systemctl reload caddy
+    else
+      systemctl restart caddy
+    fi
+    echo "    Caddy recargado."
   else
-    systemctl restart caddy
+    echo "AVISO: 'caddy validate' falló. Revisa $CADDYFILE manualmente." >&2
   fi
-  echo "    Caddy recargado."
-else
-  echo "AVISO: 'caddy validate' falló. Revisa $CADDYFILE manualmente." >&2
 fi
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
   ufw allow 80/tcp >/dev/null 2>&1 || true
