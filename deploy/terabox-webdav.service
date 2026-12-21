@@ -1,0 +1,32 @@
+[Unit]
+Description=TeraBox WebDAV + panel de control
+Documentation=https://github.com/ElioXY/terabox-webdav
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=terabox
+Group=terabox
+WorkingDirectory=/opt/terabox-webdav
+EnvironmentFile=/opt/terabox-webdav/.env
+Environment=HOME=/opt/terabox-webdav/data
+ExecStart=/usr/bin/env node /opt/terabox-webdav/server.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+
+# Endurecimiento básico: solo la carpeta data/ es escribible.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/terabox-webdav/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
