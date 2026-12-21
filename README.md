@@ -106,6 +106,8 @@ Archivos que gestiona el instalador: `/opt/terabox-webdav/` (app + `data/` + `.e
 
    Usa `HOST=127.0.0.1` si el proxy corre dentro del mismo contenedor, o `HOST=0.0.0.0` si corre en otro contenedor o en el host (sin publicar el puerto 3001 hacia fuera). `PUBLIC_URL` debe ser la URL pública final del panel.
 
+   `AUTH_USER` y `AUTH_PASS` solo se aplican al crear `config.json` por primera vez, y en algunos paneles (Pterodactyl y similares) las variables no llegan al proceso. Si no puedes entrar, usa [Restablecer la contraseña del panel desde la terminal](#restablecer-la-contraseña-del-panel-desde-la-terminal) con la carpeta que muestra la línea `Datos:` de los logs.
+
 4. **Arranca el proceso** con lo que ya uses para el otro servicio:
    - **PM2:** `pm2 start server.js --name terabox-webdav && pm2 save`.
    - **Docker Compose:** añade un segundo servicio con la misma imagen o `build`, `command: node server.js`, `env_file: .env`, un volumen para `data/` y el puerto 3001 solo en la red interna.
@@ -192,6 +194,22 @@ URL: `https://vps.elioxy.us.ci/dav/` · Usuario y contraseña: los mismos del pa
 - **Datos sensibles:** `data/config.json`, `data/rclone.conf` y `.env` tienen permisos restringidos y están en `.gitignore`. No los subas al repositorio.
 - **Cortesía:** la cookie de TeraBox es una credencial completa de tu cuenta. Si el VPS es compartido, limita el acceso al panel y rota la cookie cerranso sesión en TeraBox cuando deje de usarse.
 
+## Restablecer la contraseña del panel desde la terminal
+
+Si olvidaste la contraseña, o no puedes entrar porque el panel no pasa bien `AUTH_PASS` al proceso, puedes fijar usuario y contraseña directamente en `config.json` sin depender de variables de entorno:
+
+```bash
+node scripts/reset-password.js --data-dir /home/container/terabox-data admin 'NuevaContraseña1'
+```
+
+- `--data-dir` es la carpeta de datos del servidor: la que muestra la línea `Datos:` de los logs al arrancar. Si lo omites, usa `DATA_DIR` del entorno, el `.env` del proyecto o `./data`.
+- Si omites el usuario, conserva el actual (o usa `admin` si la configuración aún no existe). Si omites la contraseña, el script la pide dos veces por teclado.
+- La contraseña debe tener entre 8 y 200 caracteres; el usuario, entre 3 y 32 (letras, números, `.`, `_` o `-`).
+- También funciona con `npm run reset-password -- --data-dir RUTA admin 'NuevaContraseña1'`.
+- **Reinicia el servicio después** para que el cambio surta efecto: las sesiones abiertas se cierran y la contraseña antigua deja de valer tanto en el panel como en WebDAV.
+- No borra la cookie de TeraBox ni el resto de la configuración. Si `config.json` no existe en esa carpeta, crea una configuración nueva allí y lo avisa (útil si nunca llegó a arrancar).
+- Hace lo mismo que **Ajustes → Credenciales de acceso**, pero no necesita haber iniciado sesión.
+
 ## Límites conocidos de TeraBox
 
 - Tamaño máximo por archivo: **4 GB** en cuentas gratuitas (128 GB en premium).
@@ -234,6 +252,7 @@ lib/paths.js, xml.js, http.js, errors.js, logbus.js
 public/                   panel: index.html, styles.css, app.js, favicon.svg, fonts/
 deploy/install.sh         instalador para Debian/Ubuntu (systemd + Caddy + rclone terabox)
 deploy/terabox-webdav.service, deploy/Caddyfile
+scripts/reset-password.js restablece usuario y contraseña del panel desde la terminal
 .env.example              variables de entorno documentadas
 ```
 
@@ -247,6 +266,7 @@ deploy/terabox-webdav.service, deploy/Caddyfile
 | `COPY`/`MOVE` devuelve `409` | TeraBox está ocupado con otra tarea asíncrona. | Espera unos segundos y reintenta. |
 | Caddy no obtiene el certificado | `vps.elioxy.us.ci` no resuelve a la IP del VPS o los puertos 80/443 están cerrados. | Crea el registro DNS A/AAAA, abre 80/443 y ejecuta `systemctl reload caddy`; revisa `journalctl -u caddy -f`. |
 | `401` en el cliente WebDAV | Contraseña incorrecta o cliente sin Basic auth. | Usa el usuario y la contraseña del panel; tras cambiarla, actualízala en el cliente. |
+| No puedo entrar con la contraseña del panel | `config.json` se creó con otra contraseña (`AUTH_PASS` solo se usa al principio) o el panel no pasa la variable. | Ejecuta `node scripts/reset-password.js --data-dir RUTA admin 'NuevaContraseña1'` y reinicia el servicio (ver [Restablecer la contraseña](#restablecer-la-contraseña-del-panel-desde-la-terminal)). |
 | `423` al escribir | Otro cliente tiene un bloqueo activo. | Espera a que expire o usa el mismo cliente que bloqueó. |
 
 ## Créditos y licencia

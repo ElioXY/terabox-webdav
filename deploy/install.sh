@@ -104,7 +104,7 @@ if ! id -u "$APP_USER" >/dev/null 2>&1; then
   useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin "$APP_USER"
 fi
 mkdir -p "$APP_DIR/data"
-for item in server.js package.json lib public README.md .env.example; do
+for item in server.js package.json lib public scripts README.md .env.example; do
   if [ -e "$SCRIPT_DIR/$item" ]; then
     rm -rf "${APP_DIR:?}/$item"
     cp -a "$SCRIPT_DIR/$item" "$APP_DIR/$item"
