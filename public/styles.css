@@ -1768,11 +1768,41 @@ a.file-name {
 .form-actions .spacer {
   flex: 1;
 }
+.steps-panel .hint {
+  margin-bottom: 12px;
+}
 .steps {
   display: flex;
   flex-direction: column;
   gap: 13px;
   counter-reset: step;
+}
+.qr-login-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-m);
+  background: rgba(95, 208, 192, 0.05);
+}
+.qr-login-box strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.qr-login-box .hint {
+  margin-top: 2px;
+}
+.qr-login-box .btn {
+  flex: none;
+}
+@media (max-width: 520px) {
+  .qr-login-box {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 .steps li {
   display: grid;
@@ -2183,6 +2213,57 @@ a.file-name {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 8px;
+}
+.modal.modal-qr {
+  max-width: 440px;
+}
+.qr-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.qr-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 34px 0;
+  color: var(--text-2);
+}
+.qr-frame {
+  padding: 12px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid var(--line-strong);
+  line-height: 0;
+  box-shadow: 0 14px 34px -18px rgba(0, 0, 0, 0.85);
+}
+.qr-image {
+  display: block;
+  width: 200px;
+  height: auto;
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  image-rendering: pixelated;
+}
+.qr-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 22px;
+  font-size: 14px;
+  color: var(--text-2);
+  text-align: left;
+}
+.qr-status .lamp {
+  flex: none;
+}
+.qr-body .qr-hint {
+  font-size: 13px;
+  color: var(--text-3);
 }
 
 /* ---------- Animaciones ---------- */
