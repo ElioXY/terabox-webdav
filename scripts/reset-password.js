@@ -6,11 +6,12 @@
 // Ejemplos:
 //   node scripts/reset-password.js --data-dir /home/container/terabox-data admin 'NuevaClave1'
 //   node scripts/reset-password.js --data-dir /home/container/terabox-data --password 'NuevaClave1'
+//   node scripts/reset-password.js --data-dir /home/container/terabox-data --generate
 //   npm run reset-password -- --data-dir /home/container/terabox-data admin 'NuevaClave1'
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_DOMAIN, hashPassword, makeDavVerifier, normalizePublicUrl } from '../lib/config.js';
 
@@ -26,6 +27,7 @@ function usage() {
   console.log(`Uso:
   node scripts/reset-password.js [--data-dir RUTA] [--user USUARIO] [--password CONTRASEÑA]
   node scripts/reset-password.js [--data-dir RUTA] USUARIO CONTRASEÑA
+  node scripts/reset-password.js [--data-dir RUTA] [--user USUARIO] --generate
   npm run reset-password -- --data-dir RUTA USUARIO CONTRASEÑA
 
 Restablece las credenciales del panel de terabox-webdav escribiendo directamente
@@ -39,18 +41,25 @@ Opciones:
                     configuración todavía no existe).
   --password CLAVE  Nueva contraseña (entre 8 y 200 caracteres). Si se omite,
                     el script la pide dos veces por teclado.
+  -g, --generate    Genera una contraseña aleatoria de 16 caracteres (sin
+                    caracteres ambiguos) y la muestra al terminar. No se
+                    combina con --password.
   -h, --help        Muestra esta ayuda.
 
 Después de ejecutarlo, reinicia el servicio para aplicar la nueva contraseña.`);
 }
 
 function parseArgs(argv) {
-  const opts = { dataDir: null, user: null, password: null, help: false };
+  const opts = { dataDir: null, user: null, password: null, generate: false, help: false };
   const positional = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '-h' || arg === '--help') {
       opts.help = true;
+      continue;
+    }
+    if (arg === '-g' || arg === '--generate') {
+      opts.generate = true;
       continue;
     }
     const m = /^--(data-dir|user|password)(?:=(.*))?$/.exec(arg);
@@ -204,6 +213,15 @@ function openPrompter() {
   };
 }
 
+// Alfabeto sin caracteres ambiguos (0/O, 1/l/I) para copiar la clave a mano.
+const PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+
+function generatePassword(length = 16) {
+  let out = '';
+  for (let i = 0; i < length; i += 1) out += PASSWORD_ALPHABET[randomInt(PASSWORD_ALPHABET.length)];
+  return out;
+}
+
 function validatePassword(password) {
   if (typeof password !== 'string' || password.length < 8 || password.length > 200) {
     fail('La contraseña debe tener entre 8 y 200 caracteres.');
@@ -241,7 +259,12 @@ async function main() {
   }
 
   let password = opts.password;
-  if (password === null) {
+  let generated = false;
+  if (opts.generate) {
+    if (password !== null) fail('No combines --generate con una contraseña escrita.');
+    password = generatePassword();
+    generated = true;
+  } else if (password === null) {
     const prompter = openPrompter();
     try {
       const first = await prompter.ask(`Contraseña nueva para "${user}": `);
@@ -285,7 +308,12 @@ async function main() {
   }
   console.log(`Credenciales del panel actualizadas en ${configPath}`);
   console.log(`  Usuario: ${user}`);
-  console.log('  Contraseña: la indicada (no se muestra).');
+  if (generated) {
+    console.log(`  Contraseña generada: ${password}`);
+    console.log('  Anótala: no se guarda en claro y no se volverá a mostrar.');
+  } else {
+    console.log('  Contraseña: la indicada (no se muestra).');
+  }
   console.log('');
   console.log('Reinicia el servicio (Reiniciar) para aplicar el cambio.');
   console.log('Las sesiones abiertas del panel y las contraseñas antiguas dejarán de valer.');
