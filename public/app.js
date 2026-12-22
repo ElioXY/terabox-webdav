@@ -60,6 +60,8 @@ const ICONS = {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><line x1="7" y1="7.5" x2="7.02" y2="7.5"/><line x1="7" y1="16.5" x2="7.02" y2="16.5"/></svg>',
   key:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3"/><path d="M16 7l3 3"/><path d="M18.5 4.5l2 2"/></svg>',
+  qr:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><path d="M14 14h3.5v3.5H14z"/><path d="M20.5 14v.01"/><path d="M20.5 20.5v-2.2"/><path d="M17 20.5h.01"/></svg>',
 };
 
 const BRAND_SVG =
@@ -330,8 +332,12 @@ async function copyText(text) {
 // Modales
 // ---------------------------------------------------------------------------
 let modalBusy = false;
+let qrSessionCleanup = null;
 
 function closeModal() {
+  const cleanup = qrSessionCleanup;
+  qrSessionCleanup = null;
+  if (cleanup) cleanup();
   document.getElementById('modal-root').replaceChildren();
   state.modalOpen = false;
   modalBusy = false;
@@ -1452,6 +1458,163 @@ function renderTray() {
 // ---------------------------------------------------------------------------
 // Conexión
 // ---------------------------------------------------------------------------
+function openQrLoginModal() {
+  closeModal();
+  const root = document.getElementById('modal-root');
+  state.modalOpen = true;
+
+  let id = null;
+  let timer = null;
+  let finished = false;
+  let closed = false;
+
+  qrSessionCleanup = () => {
+    closed = true;
+    if (timer) clearInterval(timer);
+    timer = null;
+    if (id && !finished) {
+      const cancelId = id;
+      id = null;
+      api(`/api/config/qr/${cancelId}/cancel`, { method: 'POST' }).catch(() => {});
+    }
+    id = null;
+  };
+
+  const body = el('div', { class: 'qr-body' });
+  const errorText = el('span', {});
+  const errorBox = el('div', { class: 'form-error', role: 'alert', hidden: true }, icon('alert'), errorText);
+  const actions = el('div', { class: 'modal-actions' });
+  const modalEl = el(
+    'div',
+    { class: 'modal modal-qr', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'qr-modal-title' },
+    el('h3', { id: 'qr-modal-title', text: 'Iniciar sesión con código QR' }),
+    body,
+    errorBox,
+    actions
+  );
+  const backdrop = el(
+    'div',
+    { class: 'modal-backdrop', onclick: (ev) => { if (ev.target === backdrop) closeModal(); } },
+    modalEl
+  );
+  root.replaceChildren(backdrop);
+
+  const cancelButton = () =>
+    el('button', { class: 'btn btn-ghost', type: 'button', id: 'qr-cancel', onclick: () => closeModal() }, document.createTextNode('Cancelar'));
+
+  const showError = (message) => {
+    errorText.textContent = message;
+    errorBox.hidden = false;
+    actions.replaceChildren(
+      el('button', { class: 'btn btn-primary', type: 'button', id: 'qr-retry', onclick: () => start() }, el('span', { text: 'Generar otro código' })),
+      el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => closeModal() }, document.createTextNode('Cerrar'))
+    );
+  };
+
+  const start = async () => {
+    if (closed) return;
+    if (timer) clearInterval(timer);
+    timer = null;
+    if (id && !finished) api(`/api/config/qr/${id}/cancel`, { method: 'POST' }).catch(() => {});
+    id = null;
+    finished = false;
+    errorBox.hidden = true;
+    actions.replaceChildren(cancelButton());
+    body.replaceChildren(
+      el('div', { class: 'qr-loading', role: 'status' }, el('span', { class: 'lamp warn pulse' }), el('span', { text: 'Generando código QR…' }))
+    );
+
+    let data;
+    try {
+      data = await api('/api/config/qr', { method: 'POST' });
+    } catch (err) {
+      if (closed) return;
+      body.replaceChildren();
+      showError(err.message || 'No se pudo generar el código QR.');
+      return;
+    }
+    if (closed) {
+      api(`/api/config/qr/${data.id}/cancel`, { method: 'POST' }).catch(() => {});
+      return;
+    }
+    id = data.id;
+
+    const statusLamp = el('span', { class: 'lamp warn pulse' });
+    const statusText = el('span', { text: 'Esperando que escanees el código con la app de TeraBox…' });
+    const countdown = el('p', { class: 'qr-hint' });
+    const expiresAt = Number(data.expiresAt) || Date.now() + 180000;
+    const updateCountdown = () => {
+      const left = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
+      countdown.textContent = left > 0 ? `El código caduca en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} min.` : 'El código está caducando…';
+    };
+    updateCountdown();
+    body.replaceChildren(
+      el('p', { text: 'Abre la app de TeraBox en tu teléfono, elige escanear un código QR y confirma el inicio de sesión. La cookie se guardará sola.' }),
+      el('div', { class: 'qr-frame' }, el('img', { class: 'qr-image', src: data.qr, alt: 'Código QR para iniciar sesión en TeraBox', width: '200', height: '200' })),
+      el('div', { class: 'qr-status', role: 'status', 'aria-live': 'polite' }, statusLamp, statusText),
+      countdown
+    );
+    actions.replaceChildren(cancelButton());
+
+    let polling = false;
+    let failures = 0;
+    const stopTimer = () => {
+      if (timer) clearInterval(timer);
+      timer = null;
+    };
+    const fail = (message) => {
+      finished = true;
+      id = null;
+      stopTimer();
+      body.replaceChildren();
+      showError(message);
+    };
+
+    timer = setInterval(async () => {
+      if (closed || !id || polling) return;
+      polling = true;
+      updateCountdown();
+      try {
+        const res = await api(`/api/config/qr/${id}`);
+        failures = 0;
+        if (closed) return;
+        if (res.status === 'scanned') {
+          statusLamp.className = 'lamp ok pulse';
+          statusText.textContent = 'Código escaneado. Confirma el inicio de sesión en la app de TeraBox.';
+        } else if (res.status === 'done') {
+          finished = true;
+          id = null;
+          stopTimer();
+          const who = res.user ? ` como ${res.user}` : '';
+          closeModal();
+          showToast(`Sesión de TeraBox iniciada${who}. Comprobando la conexión…`, 'info');
+          try {
+            state.config = await loadConfig();
+          } catch {
+            /* la comprobación de conexión mostrará el estado */
+          }
+          renderConexionViewReplace();
+          await runConnectionTest({ button: document.getElementById('conn-test') });
+        } else if (res.status === 'expired' || res.status === 'error' || res.status === 'cancelled') {
+          fail(res.message || (res.status === 'expired' ? 'El código QR caducó. Genera uno nuevo.' : 'No se pudo iniciar sesión con el código QR.'));
+        }
+      } catch (err) {
+        if (closed) return;
+        if (err && (err.status === 404 || err.status === 401)) {
+          fail(err.message || 'El código QR ya no es válido. Genera uno nuevo.');
+          return;
+        }
+        failures += 1;
+        if (failures >= 4) fail(err.message || 'No se pudo consultar el estado del código QR.');
+      } finally {
+        polling = false;
+      }
+    }, 2000);
+  };
+
+  start();
+}
+
 function renderConexion(view) {
   const cfg = state.config || { remote: {}, auth: {}, domains: [] };
   const remote = cfg.remote || {};
@@ -1468,7 +1631,7 @@ function renderConexion(view) {
   cookieInput.value = '';
   const cookieHint = remote.hasCookie
     ? `Cookie guardada (${remote.cookieHint || '••••'}). Déjalo vacío para conservarla o pega una nueva.`
-    : 'Aún no hay cookie guardada. Es el único dato que necesitas de tu sesión de TeraBox.';
+    : 'Aún no hay cookie guardada. Usa el código QR o pega aquí tu cookie.';
 
   const domainSelect = el('select', { id: 'cfg-domain' });
   const domains = cfg.domains && cfg.domains.length ? cfg.domains : [remote.domain || 'https://www.terabox.com'];
@@ -1492,12 +1655,19 @@ function renderConexion(view) {
   const saveBtn = el('button', { type: 'submit', class: 'btn btn-primary', id: 'conn-save' }, icon('check'), el('span', { text: 'Guardar cambios' }));
   const testBtn = el('button', { type: 'button', class: 'btn btn-secondary', id: 'conn-test' }, icon('refresh'), el('span', { text: 'Probar conexión' }));
   const cleanupBtn = el('button', { type: 'button', class: 'btn btn-ghost btn-danger-text', id: 'conn-cleanup' }, icon('trash'), el('span', { text: 'Vaciar papelera' }));
+  const qrBtn = el('button', { type: 'button', class: 'btn btn-secondary', id: 'qr-login-btn', onclick: openQrLoginModal }, icon('qr'), el('span', { text: 'Iniciar sesión con QR' }));
 
   const form = el(
     'form',
     { class: 'panel col-7 form-panel', id: 'conn-form', novalidate: true },
     el('header', { class: 'panel-head' }, el('div', {}, el('h2', { text: 'Sesión de TeraBox' }), el('p', { class: 'panel-sub', text: 'Cookie y ajustes del remoto de rclone.' })), connBadge()),
     el('div', { class: 'field' }, el('label', { for: 'cfg-cookie' }, 'Cookie de TeraBox', el('span', { class: 'label-hint', text: 'ndus' })), cookieInput, el('p', { class: 'hint', text: cookieHint })),
+    el(
+      'div',
+      { class: 'qr-login-box' },
+      el('div', {}, el('strong', { text: 'Entrar sin copiar la cookie' }), el('p', { class: 'hint', text: 'Genera un código QR y confírmalo con la app de TeraBox en tu teléfono. La cookie se guarda sola.' })),
+      qrBtn
+    ),
     el(
       'div',
       { class: 'field-row' },
@@ -1555,7 +1725,8 @@ function renderConexion(view) {
   const steps = el(
     'section',
     { class: 'panel steps-panel' },
-    el('header', { class: 'panel-head' }, el('div', {}, el('h2', { text: 'Cómo obtener la cookie' }), el('p', { class: 'panel-sub', text: 'Solo necesitas el valor de ndus de tu sesión.' }))),
+    el('header', { class: 'panel-head' }, el('div', {}, el('h2', { text: 'Cómo obtener la cookie' }), el('p', { class: 'panel-sub', text: 'Con el código QR del formulario o copiándola de tu navegador.' }))),
+    el('p', { class: 'hint', text: 'La forma más rápida es pulsar «Iniciar sesión con QR» y confirmar con la app de TeraBox. Si prefieres hacerlo a mano:' }),
     el(
       'ol',
       { class: 'steps' },

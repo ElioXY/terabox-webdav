@@ -18,7 +18,7 @@ Cliente WebDAV ──HTTPS + Basic auth──▶ terabox-webdav (tu VPS) ──r
 - **Panel de control en español** (servido por el mismo proceso en `/`):
   - **Resumen:** medidor de cuota, punto de montaje con botón de copiar, estado de la conexión y actividad reciente.
   - **Archivos:** navegador de tu TeraBox con subida por arrastrar y soltar, barra de progreso, descarga, renombrado, nueva carpeta y borrado.
-  - **Conexión:** cookie `ndus`, dominio de TeraBox, carpeta raíz opcional, hilos de subida, borrado permanente, prueba de conexión y vaciado de papelera.
+  - **Conexión:** inicio de sesión con **código QR** desde la app de TeraBox (guarda la cookie `ndus` sola), cookie `ndus` manual, dominio de TeraBox, carpeta raíz opcional, hilos de subida, borrado permanente, prueba de conexión y vaciado de papelera.
   - **Actividad:** registro en vivo de peticiones WebDAV y acciones del panel, con filtros.
   - **Ajustes:** cambio de usuario y contraseña, URL pública y límites de TeraBox.
 - **Autenticación:** Basic auth en `/dav/` (contraseña nunca en claro: verificador HMAC derivado del hash scrypt) y sesión con cookie firmada (HttpOnly, SameSite=Lax) en el panel. Límite de intentos de acceso y protección CSRF.
@@ -29,8 +29,8 @@ Cliente WebDAV ──HTTPS + Basic auth──▶ terabox-webdav (tu VPS) ──r
 - **Node.js 20 o superior** (el instalador pone Node 22).
 - **rclone con el backend `terabox`.** El rclone oficial no lo incluye todavía; usa una compilación con el backend:
   - Recomendado: [gulp79/rclone-extra](https://github.com/gulp79/rclone-extra/releases) (`rclone-linux-amd64.zip`, `rclone-linux-arm64.zip` o `rclone-linux-arm-v7.zip`, versión `v1.76.1-extra`). El instalador lo descarga y lo deja en `/usr/local/bin/rclone-terabox`.
-  - Alternativa: [mill-master/rclone-terabox](https://github.com/mill-master/rclone-terabox), que además trae un ayudante de inicio de sesión por código QR (`terabox-login`) para obtener el remoto sin copiar la cookie a mano.
-- Una cuenta de TeraBox y el valor de la cookie **`ndus`** de una sesión iniciada en el navegador.
+- **Inicio de sesión con código QR:** el panel integra el mismo flujo que [`bin/terabox-login` de mill-master/rclone-terabox](https://github.com/mill-master/rclone-terabox) (licencia MIT) directamente en Node. No hace falta instalar Go, Python ni otro binario.
+- Una cuenta de TeraBox. Puedes conectarla escaneando un código QR con la app de TeraBox (**Conexión → Iniciar sesión con QR**) o pegando la cookie **`ndus`** de una sesión iniciada en el navegador.
 
 ## Instalación en un VPS (systemd + Caddy)
 
@@ -62,7 +62,7 @@ El instalador (`deploy/install.sh`) hace todo esto de forma idempotente:
 Después de instalar:
 
 1. Entra en `https://vps.elioxy.us.ci/` con el usuario y la contraseña.
-2. Ve a **Conexión**, pega tu cookie `ndus` y pulsa **Guardar cambios**. El panel prueba la conexión automáticamente.
+2. Ve a **Conexión** y pulsa **Iniciar sesión con QR**: escanea el código con la app de TeraBox y confirma. La cookie se guarda sola y el panel prueba la conexión. También puedes pegar una cookie `ndus` a mano y pulsar **Guardar cambios**.
 3. Conecta tu cliente WebDAV a `https://vps.elioxy.us.ci/dav/` con las mismas credenciales.
 
 Operación diaria:
@@ -142,12 +142,23 @@ El servidor lee `.env` de la carpeta del proyecto, crea `data/config.json` y `da
 
 ## Obtener la cookie `ndus`
 
+### Con código QR (recomendado)
+
+1. Entra en el panel y ve a **Conexión**.
+2. Pulsa **Iniciar sesión con QR**. Aparecerá un código QR y una cuenta atrás de 3 minutos.
+3. En la app de TeraBox de tu teléfono, elige escanear un código QR y confirma el inicio de sesión.
+4. El panel detecta la confirmación, guarda la cookie `ndus` en `config.json` y `rclone.conf`, y prueba la conexión automáticamente.
+
+El servidor necesita salida HTTPS a `1024terabox.com` para generar el código y consultar su estado. La cookie se guarda solo en el servidor; no se muestra en el panel. Si después de escanear la conexión falla, prueba otro **Dominio** en el desplegable (por ejemplo `nephobox.com`).
+
+### A mano
+
 1. Abre `https://www.terabox.com` en el navegador e inicia sesión.
 2. Pulsa `F12` → **Aplicación → Cookies → `https://www.terabox.com`** (en Firefox: **Almacenamiento → Cookies**).
 3. Copia el valor de la cookie **`ndus`**, o usa una extensión de cookies y copia la cadena completa.
 4. Pégalo en **Conexión → Cookie de TeraBox** y guarda. Se acepta el valor suelto (se normaliza a `ndus=…; lang=en`) o la cadena completa.
 
-La cookie se guarda solo en el servidor (`data/rclone.conf`, permisos 600). Caduca al cerrar la sesión en TeraBox o al cambiar de red; si la conexión falla con un error de sesión, repite estos pasos. Si `terabox.com` no carga en tu red, cambia el **Dominio** a `nephobox.com` u otra alternativa de la lista.
+La cookie se guarda solo en el servidor (`data/rclone.conf`, permisos 600). Caduca al cerrar la sesión en TeraBox o al cambiar de red; con el inicio por QR el autor del backend calcula una duración de aproximadamente un año. Si la conexión falla con un error de sesión, repite el inicio con QR o pega una cookie nueva. Si `terabox.com` no carga en tu red, cambia el **Dominio** a `nephobox.com` u otra alternativa de la lista.
 
 ## Conectar clientes WebDAV
 
@@ -238,6 +249,7 @@ Todas las rutas `/api/*` usan la cookie de sesión; las mutaciones requieren la 
 | `GET /api/me`, `GET /api/status` | Usuario actual y estado (rclone, conexión, cuota, estadísticas). |
 | `GET /api/config`, `PUT /api/config` | Leer y guardar cookie, dominio, carpeta raíz, hilos, borrado permanente y URL pública. |
 | `POST /api/config/test`, `POST /api/config/cleanup` | Probar la conexión con TeraBox y vaciar la papelera. |
+| `POST /api/config/qr`, `GET /api/config/qr/:id`, `POST /api/config/qr/:id/cancel` | Iniciar sesión en TeraBox con código QR: generar el código, consultar su estado y cancelarlo. |
 | `GET /api/files?path=/`, `POST /api/files/mkdir`, `POST /api/files/rename`, `POST /api/files/delete` | Navegar y gestionar archivos. |
 | `POST /api/files/upload?dir=/&name=…`, `GET /api/files/download?path=…` | Subir (cuerpo binario) y descargar (con `Range`). |
 | `POST /api/settings/password` | Cambiar usuario y/o contraseña. |
@@ -254,6 +266,7 @@ lib/rclone.js             envoltorio del CLI de rclone (lsjson, cat, copyto, mov
 lib/files.js              operaciones de archivos, streaming con Range, subida con spool temporal, cuota
 lib/dav.js                verbos WebDAV, XML multistatus, propiedades, bloqueos, COPY/MOVE
 lib/api.js                API JSON del panel
+lib/terabox-qr.js         inicio de sesión en TeraBox con código QR (cookie ndus)
 lib/locks.js              gestor de bloqueos en memoria
 lib/props.js              propiedades muertas persistentes (props.json)
 lib/paths.js, xml.js, http.js, errors.js, logbus.js
@@ -269,7 +282,8 @@ scripts/reset-password.js restablece usuario y contraseña del panel desde la te
 | Síntoma | Causa probable | Solución |
 | --- | --- | --- |
 | El panel dice «rclone no disponible» o «no incluye el backend terabox» | El `rclone` del sistema es el oficial, sin backend terabox. | Usa el binario de rclone-extra: reinstala con `deploy/install.sh` o apunta `RCLONE_BIN` a `/usr/local/bin/rclone-terabox`. |
-| «La sesión de TeraBox no es válida o expiró» | Cookie `ndus` caducada o dominio bloqueado. | Copia una cookie nueva en Conexión y prueba otro dominio (`nephobox.com`). |
+| «La sesión de TeraBox no es válida o expiró» | Cookie `ndus` caducada o dominio bloqueado. | Usa **Iniciar sesión con QR** o copia una cookie nueva en Conexión y prueba otro dominio (`nephobox.com`). |
+| No aparece el código QR o falla al generarlo | El servidor no puede salir a `1024terabox.com` o TeraBox bloqueó la petición. | Comprueba la conexión del servidor (`curl -I https://www.1024terabox.com/ai/index`), inténtalo de nuevo y, si persiste, inicia sesión a mano con la cookie `ndus`. |
 | `PUT` devuelve `422` | Archivo de 0 bytes. | TeraBox no admite archivos vacíos. |
 | `COPY`/`MOVE` devuelve `409` | TeraBox está ocupado con otra tarea asíncrona. | Espera unos segundos y reintenta. |
 | Caddy no obtiene el certificado | `vps.elioxy.us.ci` no resuelve a la IP del VPS o los puertos 80/443 están cerrados. | Crea el registro DNS A/AAAA, abre 80/443 y ejecuta `systemctl reload caddy`; revisa `journalctl -u caddy -f`. |
@@ -279,4 +293,4 @@ scripts/reset-password.js restablece usuario y contraseña del panel desde la te
 
 ## Créditos y licencia
 
-MIT. Construido sobre [rclone](https://rclone.org/) y su backend `terabox` (PR [#8508](https://github.com/rclone/rclone/pull/8508) de x1arch), empaquetado en [gulp79/rclone-extra](https://github.com/gulp79/rclone-extra). Tipografías del panel: Barlow y JetBrains Mono (SIL Open Font License), autoalojadas en `public/fonts/`.
+MIT. Construido sobre [rclone](https://rclone.org/) y su backend `terabox` (PR [#8508](https://github.com/rclone/rclone/pull/8508) de x1arch), empaquetado en [gulp79/rclone-extra](https://github.com/gulp79/rclone-extra). El inicio de sesión con código QR está basado en [`terabox-login` de mill-master/rclone-terabox](https://github.com/mill-master/rclone-terabox) (MIT). Tipografías del panel: Barlow y JetBrains Mono (SIL Open Font License), autoalojadas en `public/fonts/`.
