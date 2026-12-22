@@ -18,7 +18,7 @@ Cliente WebDAV ──HTTPS + Basic auth──▶ terabox-webdav (tu VPS) ──r
 - **Panel de control en español** (servido por el mismo proceso en `/`):
   - **Resumen:** medidor de cuota, punto de montaje con botón de copiar, estado de la conexión y actividad reciente.
   - **Archivos:** navegador de tu TeraBox con subida por arrastrar y soltar, barra de progreso, descarga, renombrado, nueva carpeta y borrado.
-  - **Conexión:** inicio de sesión con **código QR** desde la app de TeraBox (guarda la cookie `ndus` sola), cookie `ndus` manual, dominio de TeraBox, carpeta raíz opcional, hilos de subida, borrado permanente, prueba de conexión y vaciado de papelera.
+  - **Conexión:** inicio de sesión con **código QR** desde la app de TeraBox (guarda la cookie `ndus` sola y prueba automáticamente los demás dominios si el actual no conecta), cookie `ndus` manual, dominio de TeraBox, carpeta raíz opcional, hilos de subida, borrado permanente, prueba de conexión y vaciado de papelera.
   - **Actividad:** registro en vivo de peticiones WebDAV y acciones del panel, con filtros.
   - **Ajustes:** cambio de usuario y contraseña, URL pública y límites de TeraBox.
 - **Autenticación:** Basic auth en `/dav/` (contraseña nunca en claro: verificador HMAC derivado del hash scrypt) y sesión con cookie firmada (HttpOnly, SameSite=Lax) en el panel. Límite de intentos de acceso y protección CSRF.
@@ -62,7 +62,7 @@ El instalador (`deploy/install.sh`) hace todo esto de forma idempotente:
 Después de instalar:
 
 1. Entra en `https://vps.elioxy.us.ci/` con el usuario y la contraseña.
-2. Ve a **Conexión** y pulsa **Iniciar sesión con QR**: escanea el código con la app de TeraBox y confirma. La cookie se guarda sola y el panel prueba la conexión. También puedes pegar una cookie `ndus` a mano y pulsar **Guardar cambios**.
+2. Ve a **Conexión** y pulsa **Iniciar sesión con QR**: escanea el código con la app de TeraBox y confirma. La cookie se guarda sola, el panel prueba la conexión y, si el dominio actual falla, prueba los demás dominios de TeraBox y guarda el que conecte. También puedes pegar una cookie `ndus` a mano y pulsar **Guardar cambios**.
 3. Conecta tu cliente WebDAV a `https://vps.elioxy.us.ci/dav/` con las mismas credenciales.
 
 Operación diaria:
@@ -147,9 +147,9 @@ El servidor lee `.env` de la carpeta del proyecto, crea `data/config.json` y `da
 1. Entra en el panel y ve a **Conexión**.
 2. Pulsa **Iniciar sesión con QR**. Aparecerá un código QR y una cuenta atrás de 3 minutos.
 3. En la app de TeraBox de tu teléfono, elige escanear un código QR y confirma el inicio de sesión.
-4. El panel detecta la confirmación, guarda la cookie `ndus` en `config.json` y `rclone.conf`, y prueba la conexión automáticamente.
+4. El panel detecta la confirmación y guarda la cookie `ndus` en `config.json` y `rclone.conf`. Después prueba el dominio actual; si no conecta, prueba los demás dominios de la lista (con 15 s por intento) y guarda el primero que funcione. El aviso indica el dominio guardado.
 
-El servidor necesita salida HTTPS a `1024terabox.com` para generar el código y consultar su estado. La cookie se guarda solo en el servidor; no se muestra en el panel. Si después de escanear la conexión falla, prueba otro **Dominio** en el desplegable (por ejemplo `nephobox.com`).
+El servidor necesita salida HTTPS a `1024terabox.com` para generar el código y consultar su estado. La cookie se guarda solo en el servidor; no se muestra en el panel. Si ningún dominio conecta, se mantiene el dominio original y el panel muestra el error; puedes repetir el inicio con QR o probar otro **Dominio** a mano.
 
 ### A mano
 
@@ -284,6 +284,7 @@ scripts/reset-password.js restablece usuario y contraseña del panel desde la te
 | El panel dice «rclone no disponible» o «no incluye el backend terabox» | El `rclone` del sistema es el oficial, sin backend terabox. | Usa el binario de rclone-extra: reinstala con `deploy/install.sh` o apunta `RCLONE_BIN` a `/usr/local/bin/rclone-terabox`. |
 | «La sesión de TeraBox no es válida o expiró» | Cookie `ndus` caducada o dominio bloqueado. | Usa **Iniciar sesión con QR** o copia una cookie nueva en Conexión y prueba otro dominio (`nephobox.com`). |
 | No aparece el código QR o falla al generarlo | El servidor no puede salir a `1024terabox.com` o TeraBox bloqueó la petición. | Comprueba la conexión del servidor (`curl -I https://www.1024terabox.com/ai/index`), inténtalo de nuevo y, si persiste, inicia sesión a mano con la cookie `ndus`. |
+| Tras el QR, el panel dice que ningún dominio conecta | La cookie se guardó, pero rclone no pudo consultar la cuota en ningún dominio de TeraBox (red del servidor o bloqueo temporal). | Revisa la salida del servidor y vuelve a probar **Probar conexión** o repite **Iniciar sesión con QR**; si solo falla un dominio, cámbialo a mano en el desplegable. |
 | `PUT` devuelve `422` | Archivo de 0 bytes. | TeraBox no admite archivos vacíos. |
 | `COPY`/`MOVE` devuelve `409` | TeraBox está ocupado con otra tarea asíncrona. | Espera unos segundos y reintenta. |
 | Caddy no obtiene el certificado | `vps.elioxy.us.ci` no resuelve a la IP del VPS o los puertos 80/443 están cerrados. | Crea el registro DNS A/AAAA, abre 80/443 y ejecuta `systemctl reload caddy`; revisa `journalctl -u caddy -f`. |

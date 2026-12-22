@@ -1543,7 +1543,12 @@ function openQrLoginModal() {
     const statusText = el('span', { text: 'Esperando que escanees el código con la app de TeraBox…' });
     const countdown = el('p', { class: 'qr-hint' });
     const expiresAt = Number(data.expiresAt) || Date.now() + 180000;
+    let stage = 'waiting';
     const updateCountdown = () => {
+      if (stage === 'connecting') {
+        countdown.textContent = 'Esto puede tardar unos segundos.';
+        return;
+      }
       const left = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
       countdown.textContent = left > 0 ? `El código caduca en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} min.` : 'El código está caducando…';
     };
@@ -1579,22 +1584,34 @@ function openQrLoginModal() {
         failures = 0;
         if (closed) return;
         if (res.status === 'scanned') {
+          stage = 'waiting';
           statusLamp.className = 'lamp ok pulse';
           statusText.textContent = 'Código escaneado. Confirma el inicio de sesión en la app de TeraBox.';
+        } else if (res.status === 'connecting') {
+          stage = 'connecting';
+          statusLamp.className = 'lamp ok pulse';
+          statusText.textContent = 'Sesión confirmada. Buscando un dominio de TeraBox que conecte…';
+          countdown.textContent = 'Esto puede tardar unos segundos.';
         } else if (res.status === 'done') {
           finished = true;
           id = null;
           stopTimer();
           const who = res.user ? ` como ${res.user}` : '';
           closeModal();
-          showToast(`Sesión de TeraBox iniciada${who}. Comprobando la conexión…`, 'info');
           try {
             state.config = await loadConfig();
+            await loadStatus(false);
           } catch {
-            /* la comprobación de conexión mostrará el estado */
+            /* la interfaz se actualizará en el siguiente ciclo */
           }
           renderConexionViewReplace();
-          await runConnectionTest({ button: document.getElementById('conn-test') });
+          if (res.connected === false) {
+            showToast(`Sesión de TeraBox iniciada${who}, pero ningún dominio conecta. Revisa la red del servidor.`, 'error');
+          } else if (res.domainChanged) {
+            showToast(`Sesión iniciada${who}. El dominio anterior no conectaba; se guardó ${DOMAIN_LABELS[res.domain] || res.domain}.`, 'info');
+          } else {
+            showToast(`Sesión de TeraBox iniciada${who}.`, 'info');
+          }
         } else if (res.status === 'expired' || res.status === 'error' || res.status === 'cancelled') {
           fail(res.message || (res.status === 'expired' ? 'El código QR caducó. Genera uno nuevo.' : 'No se pudo iniciar sesión con el código QR.'));
         }
