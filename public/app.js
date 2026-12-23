@@ -673,7 +673,12 @@ function renderShell() {
   const topbar = el(
     'header',
     { class: 'topbar' },
-    el('div', { class: 'topbar-title' }, el('h1', { id: 'page-title', text: 'Resumen' }), el('p', { id: 'page-sub', text: SECTIONS[0].sub })),
+    el(
+      'div',
+      { class: 'topbar-title' },
+      el('span', { class: 'topbar-mark', 'aria-hidden': 'true', html: BRAND_SVG }),
+      el('div', { class: 'topbar-heading' }, el('h1', { id: 'page-title', text: 'Resumen' }), el('p', { id: 'page-sub', text: SECTIONS[0].sub }))
+    ),
     el('div', { class: 'topbar-actions' }, pill, testBtn, logoutMobile)
   );
   const main = el('main', { class: 'main' }, topbar, el('div', { class: 'view', id: 'view' }));
@@ -893,8 +898,14 @@ function buildResumen(view) {
   }
   const stats = (st && st.stats) || {};
   const app = (st && st.app) || {};
-  const footText = `${stats.dav || 0} peticiones WebDAV · ${stats.errors || 0} errores · activo desde hace ${fmtUptime(app.uptime || 0)}`;
-  const quotaPanel = el('section', { class: 'panel col-7 quota-panel' }, quotaHead, quotaBody, el('footer', { class: 'panel-foot', text: footText }));
+  const readout = el(
+    'dl',
+    { class: 'readout' },
+    el('div', {}, el('dt', { text: 'Peticiones WebDAV' }), el('dd', { text: String(stats.dav || 0) })),
+    el('div', {}, el('dt', { text: 'Errores' }), el('dd', { class: stats.errors ? 'is-err' : '', text: String(stats.errors || 0) })),
+    el('div', {}, el('dt', { text: 'Activo desde' }), el('dd', { text: `hace ${fmtUptime(app.uptime || 0)}` }))
+  );
+  const quotaPanel = el('section', { class: 'panel col-7 quota-panel' }, quotaHead, quotaBody, readout);
 
   // --- Punto de montaje ---
   const url = webdavUrl();
@@ -1150,7 +1161,14 @@ function renderFileArea() {
   const segs = path === '/' ? [] : path.split('/').filter(Boolean);
   const rootLabel = (state.config && state.config.remote && state.config.remote.name) || 'TeraBox';
   const nodes = [];
-  nodes.push(el('button', { class: 'crumb' + (segs.length === 0 ? ' is-current' : ''), type: 'button', title: 'Raíz de la cuenta', onclick: () => { if (state.files.path !== '/') loadFiles('/'); } }, document.createTextNode(rootLabel)));
+  nodes.push(
+    el(
+      'button',
+      { class: 'crumb crumb-root' + (segs.length === 0 ? ' is-current' : ''), type: 'button', title: 'Raíz de la cuenta', onclick: () => { if (state.files.path !== '/') loadFiles('/'); } },
+      icon('folder'),
+      el('span', { text: rootLabel })
+    )
+  );
   for (let i = 0; i < segs.length; i += 1) {
     const partial = '/' + segs.slice(0, i + 1).join('/');
     const current = i === segs.length - 1;
@@ -1944,9 +1962,9 @@ function renderLogBody() {
       { class: isErr ? 'is-error' : '' },
       el('td', { class: 'log-time', text: fmtTime(log.t), title: fmtDateTime(log.t) }),
       el('td', {}, el('span', { class: `src-badge ${srcClass}`, text: src })),
-      el('td', {}, el('span', { class: 'method-badge', text: log.method || '—' })),
-      el('td', { class: 'log-path', text: log.path || '—' }),
-      el('td', {}, el('span', { class: `status-chip ${statusClass(log.status)}`, text: statusLabel(log.status) })),
+      el('td', {}, el('span', { class: 'method-badge' + (log.method ? '' : ' is-empty'), text: log.method || '—' })),
+      el('td', { class: 'log-path' + (!log.path ? ' is-empty' : ''), text: log.path || '—' }),
+      el('td', {}, el('span', { class: `status-chip ${statusClass(log.status)}` + (log.status === null || log.status === undefined ? ' is-empty' : ''), text: statusLabel(log.status) })),
       el('td', { class: 'log-time', text: log.ms === null || log.ms === undefined ? '—' : fmtMs(log.ms) }),
       el('td', { class: 'log-msg', text: log.message || '' })
     );
