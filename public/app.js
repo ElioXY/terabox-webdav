@@ -984,19 +984,28 @@ async function runConnectionTest({ button = null, silent = false } = {}) {
   try {
     const res = await api('/api/config/test', { method: 'POST' });
     const connection = res && res.connection;
+    const domainChanged = !!(res && res.domainChanged);
     if (state.status) state.status.connection = connection;
     try {
+      if (domainChanged) state.config = await loadConfig();
       await loadStatus(false);
     } catch {
       /* conservar el estado actual */
     }
+    state.testRunning = false;
+    if (domainChanged && state.section === 'conexion') renderConexionViewReplace();
+    else if (state.section === 'conexion') updateConnectionWidgets();
     if (state.section === 'resumen') softRerenderResumen();
-    if (state.section === 'conexion') updateConnectionWidgets();
     if (connection) {
       if (connection.ok) {
-        if (!silent) showToast(`Conexión correcta con TeraBox (${fmtMs(connection.latencyMs)}).`);
+        if (!silent) {
+          const okText = `Conexión correcta con TeraBox (${fmtMs(connection.latencyMs)}).`;
+          if (domainChanged) showToast(`El dominio anterior no conectaba; se guardó ${DOMAIN_LABELS[res.domain] || res.domain}. ${okText}`, 'info');
+          else showToast(okText);
+        }
       } else if (!silent) {
-        showToast(connection.error || 'No se pudo conectar con TeraBox.', 'error');
+        if (connection.configured === false) showToast(connection.error || 'No se pudo conectar con TeraBox.', 'error');
+        else showToast(`Ningún dominio de TeraBox conecta. ${connection.error || 'Revisa la red del servidor.'}`, 'error');
       }
     }
   } catch (err) {
@@ -1711,14 +1720,42 @@ function renderConexion(view) {
     };
     const cookie = cookieInput.value.trim();
     if (cookie) body.cookie = cookie;
-    setBusy(saveBtn, true, 'Guardando…');
+    setBusy(saveBtn, true, cookie ? 'Guardando y probando…' : 'Guardando…');
     try {
-      state.config = await api('/api/config', { method: 'PUT', body });
+      const saved = await api('/api/config', { method: 'PUT', body });
+      const probe = saved.probe || null;
+      delete saved.probe;
+      state.config = saved;
       cookieInput.value = '';
-      showToast('Cambios guardados. Probando la conexión…', 'info');
       setBusy(saveBtn, false);
-      renderConexionViewReplace();
-      await runConnectionTest({ button: document.getElementById('conn-test'), silent: false });
+      if (probe) {
+        // El servidor ya probó los dominios al guardar la cookie; no hace falta otra prueba.
+        const connection = probe.connection;
+        if (state.status) state.status.connection = connection;
+        try {
+          await loadStatus(false);
+        } catch {
+          /* conservar el estado actual */
+        }
+        renderConexionViewReplace();
+        if (state.section === 'resumen') softRerenderResumen();
+        if (connection && connection.ok) {
+          if (probe.domainChanged) {
+            showToast(`Cambios guardados. El dominio anterior no conectaba; se guardó ${DOMAIN_LABELS[probe.domain] || probe.domain}.`, 'info');
+          } else {
+            showToast(`Cambios guardados. Conexión correcta con TeraBox (${fmtMs(connection.latencyMs)}).`);
+          }
+        } else if (connection && connection.configured === false) {
+          showToast(connection.error || 'No se pudo conectar con TeraBox.', 'error');
+        } else {
+          const detail = connection && connection.error ? ` ${connection.error}` : ' Revisa la red del servidor.';
+          showToast(`Cambios guardados, pero ningún dominio de TeraBox conecta.${detail}`, 'error');
+        }
+      } else {
+        showToast('Cambios guardados. Probando la conexión…', 'info');
+        renderConexionViewReplace();
+        await runConnectionTest({ button: document.getElementById('conn-test'), silent: false });
+      }
     } catch (err) {
       setBusy(saveBtn, false);
       errorText.textContent = err.message || 'No se pudieron guardar los cambios.';
