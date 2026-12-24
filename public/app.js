@@ -333,6 +333,7 @@ async function copyText(text) {
 // ---------------------------------------------------------------------------
 let modalBusy = false;
 let qrSessionCleanup = null;
+let modalReturnFocus = null;
 
 function closeModal() {
   const cleanup = qrSessionCleanup;
@@ -341,12 +342,18 @@ function closeModal() {
   document.getElementById('modal-root').replaceChildren();
   state.modalOpen = false;
   modalBusy = false;
+  document.body.classList.remove('modal-open');
+  const back = modalReturnFocus;
+  modalReturnFocus = null;
+  if (back && back.isConnected) back.focus();
 }
 
 function openModal({ title, message, input, confirmLabel = 'Confirmar', cancelLabel = 'Cancelar', danger = false, onConfirm }) {
   const root = document.getElementById('modal-root');
+  modalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   state.modalOpen = true;
   modalBusy = false;
+  document.body.classList.add('modal-open');
   const errorText = el('span', {});
   const errorBox = el('div', { class: 'form-error', hidden: true, role: 'alert' }, icon('alert'), errorText);
   let inputEl = null;
@@ -673,7 +680,12 @@ function renderShell() {
   const topbar = el(
     'header',
     { class: 'topbar' },
-    el('div', { class: 'topbar-title' }, el('h1', { id: 'page-title', text: 'Resumen' }), el('p', { id: 'page-sub', text: SECTIONS[0].sub })),
+    el(
+      'div',
+      { class: 'topbar-title' },
+      el('span', { class: 'topbar-mark', 'aria-hidden': 'true', html: BRAND_SVG }),
+      el('div', { class: 'topbar-heading' }, el('h1', { id: 'page-title', text: 'Resumen' }), el('p', { id: 'page-sub', text: SECTIONS[0].sub }))
+    ),
     el('div', { class: 'topbar-actions' }, pill, testBtn, logoutMobile)
   );
   const main = el('main', { class: 'main' }, topbar, el('div', { class: 'view', id: 'view' }));
@@ -893,8 +905,14 @@ function buildResumen(view) {
   }
   const stats = (st && st.stats) || {};
   const app = (st && st.app) || {};
-  const footText = `${stats.dav || 0} peticiones WebDAV · ${stats.errors || 0} errores · activo desde hace ${fmtUptime(app.uptime || 0)}`;
-  const quotaPanel = el('section', { class: 'panel col-7 quota-panel' }, quotaHead, quotaBody, el('footer', { class: 'panel-foot', text: footText }));
+  const readout = el(
+    'dl',
+    { class: 'readout' },
+    el('div', {}, el('dt', { text: 'Peticiones WebDAV' }), el('dd', { text: String(stats.dav || 0) })),
+    el('div', {}, el('dt', { text: 'Errores' }), el('dd', { class: stats.errors ? 'is-err' : '', text: String(stats.errors || 0) })),
+    el('div', {}, el('dt', { text: 'Activo desde' }), el('dd', { text: `hace ${fmtUptime(app.uptime || 0)}` }))
+  );
+  const quotaPanel = el('section', { class: 'panel col-7 quota-panel' }, quotaHead, quotaBody, readout);
 
   // --- Punto de montaje ---
   const url = webdavUrl();
@@ -984,19 +1002,28 @@ async function runConnectionTest({ button = null, silent = false } = {}) {
   try {
     const res = await api('/api/config/test', { method: 'POST' });
     const connection = res && res.connection;
+    const domainChanged = !!(res && res.domainChanged);
     if (state.status) state.status.connection = connection;
     try {
+      if (domainChanged) state.config = await loadConfig();
       await loadStatus(false);
     } catch {
       /* conservar el estado actual */
     }
+    state.testRunning = false;
+    if (domainChanged && state.section === 'conexion') renderConexionViewReplace();
+    else if (state.section === 'conexion') updateConnectionWidgets();
     if (state.section === 'resumen') softRerenderResumen();
-    if (state.section === 'conexion') updateConnectionWidgets();
     if (connection) {
       if (connection.ok) {
-        if (!silent) showToast(`Conexión correcta con TeraBox (${fmtMs(connection.latencyMs)}).`);
+        if (!silent) {
+          const okText = `Conexión correcta con TeraBox (${fmtMs(connection.latencyMs)}).`;
+          if (domainChanged) showToast(`El dominio anterior no conectaba; se guardó ${DOMAIN_LABELS[res.domain] || res.domain}. ${okText}`, 'info');
+          else showToast(okText);
+        }
       } else if (!silent) {
-        showToast(connection.error || 'No se pudo conectar con TeraBox.', 'error');
+        if (connection.configured === false) showToast(connection.error || 'No se pudo conectar con TeraBox.', 'error');
+        else showToast(`Ningún dominio de TeraBox conecta. ${connection.error || 'Revisa la red del servidor.'}`, 'error');
       }
     }
   } catch (err) {
@@ -1141,7 +1168,14 @@ function renderFileArea() {
   const segs = path === '/' ? [] : path.split('/').filter(Boolean);
   const rootLabel = (state.config && state.config.remote && state.config.remote.name) || 'TeraBox';
   const nodes = [];
-  nodes.push(el('button', { class: 'crumb' + (segs.length === 0 ? ' is-current' : ''), type: 'button', title: 'Raíz de la cuenta', onclick: () => { if (state.files.path !== '/') loadFiles('/'); } }, document.createTextNode(rootLabel)));
+  nodes.push(
+    el(
+      'button',
+      { class: 'crumb crumb-root' + (segs.length === 0 ? ' is-current' : ''), type: 'button', title: 'Raíz de la cuenta', onclick: () => { if (state.files.path !== '/') loadFiles('/'); } },
+      icon('folder'),
+      el('span', { text: rootLabel })
+    )
+  );
   for (let i = 0; i < segs.length; i += 1) {
     const partial = '/' + segs.slice(0, i + 1).join('/');
     const current = i === segs.length - 1;
@@ -1461,7 +1495,9 @@ function renderTray() {
 function openQrLoginModal() {
   closeModal();
   const root = document.getElementById('modal-root');
+  modalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   state.modalOpen = true;
+  document.body.classList.add('modal-open');
 
   let id = null;
   let timer = null;
@@ -1505,10 +1541,12 @@ function openQrLoginModal() {
   const showError = (message) => {
     errorText.textContent = message;
     errorBox.hidden = false;
+    const retryBtn = el('button', { class: 'btn btn-primary', type: 'button', id: 'qr-retry', onclick: () => start() }, el('span', { text: 'Generar otro código' }));
     actions.replaceChildren(
-      el('button', { class: 'btn btn-primary', type: 'button', id: 'qr-retry', onclick: () => start() }, el('span', { text: 'Generar otro código' })),
+      retryBtn,
       el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => closeModal() }, document.createTextNode('Cerrar'))
     );
+    retryBtn.focus();
   };
 
   const start = async () => {
@@ -1520,6 +1558,7 @@ function openQrLoginModal() {
     finished = false;
     errorBox.hidden = true;
     actions.replaceChildren(cancelButton());
+    actions.querySelector('.btn')?.focus();
     body.replaceChildren(
       el('div', { class: 'qr-loading', role: 'status' }, el('span', { class: 'lamp warn pulse' }), el('span', { text: 'Generando código QR…' }))
     );
@@ -1554,12 +1593,15 @@ function openQrLoginModal() {
     };
     updateCountdown();
     body.replaceChildren(
-      el('p', { text: 'Abre la app de TeraBox en tu teléfono, elige escanear un código QR y confirma el inicio de sesión. La cookie se guardará sola.' }),
       el('div', { class: 'qr-frame' }, el('img', { class: 'qr-image', src: data.qr, alt: 'Código QR para iniciar sesión en TeraBox', width: '200', height: '200' })),
-      el('div', { class: 'qr-status', role: 'status', 'aria-live': 'polite' }, statusLamp, statusText),
-      countdown
+      el(
+        'div',
+        { class: 'qr-side' },
+        el('p', { text: 'Abre la app de TeraBox en tu teléfono, elige escanear un código QR y confirma el inicio de sesión. La cookie se guardará sola.' }),
+        el('div', { class: 'qr-status', role: 'status', 'aria-live': 'polite' }, statusLamp, statusText),
+        countdown
+      )
     );
-    actions.replaceChildren(cancelButton());
 
     let polling = false;
     let failures = 0;
@@ -1711,14 +1753,42 @@ function renderConexion(view) {
     };
     const cookie = cookieInput.value.trim();
     if (cookie) body.cookie = cookie;
-    setBusy(saveBtn, true, 'Guardando…');
+    setBusy(saveBtn, true, cookie ? 'Guardando y probando…' : 'Guardando…');
     try {
-      state.config = await api('/api/config', { method: 'PUT', body });
+      const saved = await api('/api/config', { method: 'PUT', body });
+      const probe = saved.probe || null;
+      delete saved.probe;
+      state.config = saved;
       cookieInput.value = '';
-      showToast('Cambios guardados. Probando la conexión…', 'info');
       setBusy(saveBtn, false);
-      renderConexionViewReplace();
-      await runConnectionTest({ button: document.getElementById('conn-test'), silent: false });
+      if (probe) {
+        // El servidor ya probó los dominios al guardar la cookie; no hace falta otra prueba.
+        const connection = probe.connection;
+        if (state.status) state.status.connection = connection;
+        try {
+          await loadStatus(false);
+        } catch {
+          /* conservar el estado actual */
+        }
+        renderConexionViewReplace();
+        if (state.section === 'resumen') softRerenderResumen();
+        if (connection && connection.ok) {
+          if (probe.domainChanged) {
+            showToast(`Cambios guardados. El dominio anterior no conectaba; se guardó ${DOMAIN_LABELS[probe.domain] || probe.domain}.`, 'info');
+          } else {
+            showToast(`Cambios guardados. Conexión correcta con TeraBox (${fmtMs(connection.latencyMs)}).`);
+          }
+        } else if (connection && connection.configured === false) {
+          showToast(connection.error || 'No se pudo conectar con TeraBox.', 'error');
+        } else {
+          const detail = connection && connection.error ? ` ${connection.error}` : ' Revisa la red del servidor.';
+          showToast(`Cambios guardados, pero ningún dominio de TeraBox conecta.${detail}`, 'error');
+        }
+      } else {
+        showToast('Cambios guardados. Probando la conexión…', 'info');
+        renderConexionViewReplace();
+        await runConnectionTest({ button: document.getElementById('conn-test'), silent: false });
+      }
     } catch (err) {
       setBusy(saveBtn, false);
       errorText.textContent = err.message || 'No se pudieron guardar los cambios.';
@@ -1907,9 +1977,9 @@ function renderLogBody() {
       { class: isErr ? 'is-error' : '' },
       el('td', { class: 'log-time', text: fmtTime(log.t), title: fmtDateTime(log.t) }),
       el('td', {}, el('span', { class: `src-badge ${srcClass}`, text: src })),
-      el('td', {}, el('span', { class: 'method-badge', text: log.method || '—' })),
-      el('td', { class: 'log-path', text: log.path || '—' }),
-      el('td', {}, el('span', { class: `status-chip ${statusClass(log.status)}`, text: statusLabel(log.status) })),
+      el('td', {}, el('span', { class: 'method-badge' + (log.method ? '' : ' is-empty'), text: log.method || '—' })),
+      el('td', { class: 'log-path' + (!log.path ? ' is-empty' : ''), text: log.path || '—' }),
+      el('td', {}, el('span', { class: `status-chip ${statusClass(log.status)}` + (log.status === null || log.status === undefined ? ' is-empty' : ''), text: statusLabel(log.status) })),
       el('td', { class: 'log-time', text: log.ms === null || log.ms === undefined ? '—' : fmtMs(log.ms) }),
       el('td', { class: 'log-msg', text: log.message || '' })
     );
