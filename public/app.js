@@ -333,6 +333,7 @@ async function copyText(text) {
 // ---------------------------------------------------------------------------
 let modalBusy = false;
 let qrSessionCleanup = null;
+let modalReturnFocus = null;
 
 function closeModal() {
   const cleanup = qrSessionCleanup;
@@ -341,12 +342,18 @@ function closeModal() {
   document.getElementById('modal-root').replaceChildren();
   state.modalOpen = false;
   modalBusy = false;
+  document.body.classList.remove('modal-open');
+  const back = modalReturnFocus;
+  modalReturnFocus = null;
+  if (back && back.isConnected) back.focus();
 }
 
 function openModal({ title, message, input, confirmLabel = 'Confirmar', cancelLabel = 'Cancelar', danger = false, onConfirm }) {
   const root = document.getElementById('modal-root');
+  modalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   state.modalOpen = true;
   modalBusy = false;
+  document.body.classList.add('modal-open');
   const errorText = el('span', {});
   const errorBox = el('div', { class: 'form-error', hidden: true, role: 'alert' }, icon('alert'), errorText);
   let inputEl = null;
@@ -1488,7 +1495,9 @@ function renderTray() {
 function openQrLoginModal() {
   closeModal();
   const root = document.getElementById('modal-root');
+  modalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   state.modalOpen = true;
+  document.body.classList.add('modal-open');
 
   let id = null;
   let timer = null;
@@ -1532,10 +1541,12 @@ function openQrLoginModal() {
   const showError = (message) => {
     errorText.textContent = message;
     errorBox.hidden = false;
+    const retryBtn = el('button', { class: 'btn btn-primary', type: 'button', id: 'qr-retry', onclick: () => start() }, el('span', { text: 'Generar otro código' }));
     actions.replaceChildren(
-      el('button', { class: 'btn btn-primary', type: 'button', id: 'qr-retry', onclick: () => start() }, el('span', { text: 'Generar otro código' })),
+      retryBtn,
       el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => closeModal() }, document.createTextNode('Cerrar'))
     );
+    retryBtn.focus();
   };
 
   const start = async () => {
@@ -1547,6 +1558,7 @@ function openQrLoginModal() {
     finished = false;
     errorBox.hidden = true;
     actions.replaceChildren(cancelButton());
+    actions.querySelector('.btn')?.focus();
     body.replaceChildren(
       el('div', { class: 'qr-loading', role: 'status' }, el('span', { class: 'lamp warn pulse' }), el('span', { text: 'Generando código QR…' }))
     );
@@ -1581,12 +1593,15 @@ function openQrLoginModal() {
     };
     updateCountdown();
     body.replaceChildren(
-      el('p', { text: 'Abre la app de TeraBox en tu teléfono, elige escanear un código QR y confirma el inicio de sesión. La cookie se guardará sola.' }),
       el('div', { class: 'qr-frame' }, el('img', { class: 'qr-image', src: data.qr, alt: 'Código QR para iniciar sesión en TeraBox', width: '200', height: '200' })),
-      el('div', { class: 'qr-status', role: 'status', 'aria-live': 'polite' }, statusLamp, statusText),
-      countdown
+      el(
+        'div',
+        { class: 'qr-side' },
+        el('p', { text: 'Abre la app de TeraBox en tu teléfono, elige escanear un código QR y confirma el inicio de sesión. La cookie se guardará sola.' }),
+        el('div', { class: 'qr-status', role: 'status', 'aria-live': 'polite' }, statusLamp, statusText),
+        countdown
+      )
     );
-    actions.replaceChildren(cancelButton());
 
     let polling = false;
     let failures = 0;
